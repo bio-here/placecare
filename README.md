@@ -60,6 +60,12 @@ assert_eq!(rows[0].as_ref().unwrap().id, "-300CORE");
 
 Both methods return `Vec<Option<placecare::place_desc::SeqDesc>>`. The CLI selects three fields; `SeqDesc`'s separate `Display` still prints a 12-column header and row. `placecare::io::RecordDesc` exposes `try_from_file`, `try_from_reader`, `try_from_records` and `try_from_string`, all returning `std::io::Result<Vec<RecordDesc>>`. The legacy `from_*` methods still panic on errors. `Search::search_elements` now returns the first error instead of reporting partial success.
 
+## Cite placecare
+
+Lau, Z. (2026). *placecare* (Version 2.0.0) [Computer software]. Bio-Here. [Release v2.0.0](https://github.com/bio-here/placecare/releases/tag/v2.0.0).
+
+Use the [citation file](CITATION.cff) or [download BibTeX](https://bio-here.github.io/citation#placecare). Cite the [PLACE paper](https://doi.org/10.1093/nar/27.1.297) separately when using the data. Record the source digest from `placecare --data-info`.
+
 # License
 
 - Software: [MIT](LICENSE).

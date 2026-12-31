@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: >-
+  Cite this software release if you used placecare 2.0.0. Cite the PLACE
+  database separately and record the source digest from --data-info.
+type: software
+title: placecare
+authors:
+  - family-names: Lau
+    given-names: Zhixia
+version: "2.0.0"
+date-released: 2026-12-31
+commit: d2ff6f550df806b0491c01204d43c057d44224e1
+repository-code: https://github.com/bio-here/placecare
+repository: https://crates.io/crates/placecare/2.0.0
+repository-artifact: https://github.com/bio-here/placecare/releases/tag/v2.0.0
+url: https://github.com/bio-here/placecare/releases/tag/v2.0.0
+abstract: >-
+  Offline command-line tool and Rust library for the PLACE archive,
+  maintained by Bio-Here. The code is licensed under MIT. The PLACE
+  source and adapted data are licensed under CC BY-SA 2.1 Japan.
+license:
+  - MIT
+  - CC-BY-SA-2.1-JP
