@@ -2,6 +2,14 @@
 
 The [software license](LICENSE) and the [PLACE notice](PLACE-DATA.md) apply to different parts of the package. Include both with every distribution.
 
+## Automated release steps
+
+1. Push to `dev` for a rehearsal. The [release workflow](.github/workflows/release.yml) tests optimized Windows x64, Linux x64 and Apple Silicon builds. Download `release-kit` from the Actions run within 14 days. Extract the outer ZIP and run `sha256sum -c SHA256SUMS` in its directory. On macOS use `shasum -a 256 -c SHA256SUMS`.
+2. Review the data checklist below. Finalize the first changelog heading as `## X.Y.Z`, without `(unreleased)`. Match the version in `Cargo.toml` and `Cargo.lock`. Merge the reviewed commit into `main` before creating a new `vX.Y.Z` tag at that commit.
+3. A new tag runs the same tests and creates a **draft** only. Branch pushes and manual rehearsals cannot create drafts. Check the three archives, checksums, tag and PLACE notice before publishing the draft manually. Never move a tag or replace published assets. Inspect a partial draft before retrying.
+4. To publish the crate, configure the `crates-io` GitHub environment with required reviewers and allow only `main`. Register this repository, `publish.yml` and that environment as a [trusted publisher](https://crates.io/docs/trusted-publishing) on crates.io. Do not add a permanent registry key.
+5. After publishing the GitHub release, run [Publish crate after review](.github/workflows/publish.yml) from `main`. Enter `vX.Y.Z` and `placecare@X.Y.Z`. Check the commit shown by the dry run, then approve the environment job. Without required reviewers the preflight stops. Publishing to crates.io is irreversible for this version.
+
 ## Before publishing
 
 1. Read `PLACE-DATA.md` at the release tag. Verify the archive source, credit, changes and checksum against the snapshot being shipped. Do not update the recorded digest just to make a failing build pass.
