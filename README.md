@@ -6,7 +6,9 @@ placecare provides a local CLI and Rust library for the [PLACE archive](https://
 
 ## Build and verify this checkout
 
-The examples describe this source tree, not necessarily an older release. With Rust installed, run these commands from the crate directory. Once the locked dependencies are cached, they work offline:
+This guide covers **placecare 2.0.0**. Run `placecare --version` to check an existing installation. See the [upgrade notes](CHANGELOG.md) before using scripts written for 1.1.0.
+
+For a fresh checkout, run `cargo fetch --locked` once with a network connection. After that, run these commands from the crate directory:
 
 ```shell
 cargo build --locked --offline

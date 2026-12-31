@@ -6,7 +6,9 @@ placecare 是基于 [PLACE 归档](https://dbarchive.biosciencedbc.jp/en/place/d
 
 ## 构建与离线核对
 
-下文以当前源码为准，旧版发布物的行为可能不同。安装 Rust 后，在本项目目录执行以下命令。锁定的依赖已缓存时，可以全程离线运行：
+本说明对应 **placecare 2.0.0**。用 `placecare --version` 检查本机版本。沿用 1.1.0 的脚本前请阅读[升级说明](CHANGELOG.md)。
+
+安装 Rust 后，首次构建时在项目目录联网执行一次 `cargo fetch --locked`。依赖缓存完成后，可以离线执行以下命令：
 
 ```shell
 cargo build --locked --offline
