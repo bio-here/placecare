@@ -1,147 +1,164 @@
+use std::fmt::Write as _;
 use std::fs;
-use std::io::Write;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
-use clap::*;
-use placecare::io::{RecordDesc, SearchResult};
+use clap::{ArgGroup, Args, Parser, Subcommand, builder::NonEmptyStringValueParser};
+use placecare::io::{RecordDesc, SearchResult, SearchedDescList};
 use placecare::place_desc::SeqDesc;
-use placecare::place_search;
+use placecare::place_search::Search;
 
-fn main() {
-    let args = Cli::parse();
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
+fn run(args: Cli) -> Result<(), Box<dyn std::error::Error>> {
     match args.command {
-        Commands::Search {
+        None => {
+            if args.data_info {
+                writeln!(
+                    io::stdout().lock(),
+                    "{}\n\n{}",
+                    include_str!("../PLACE-DATA.md"),
+                    include_str!("../LICENSE")
+                )?;
+            }
+        }
+        Some(Commands::Search {
             input,
             input_seq,
-            print,
-            write,
-            outfile,
-        } => {
-            let mut res = vec![];
-            
-            let inputs: Vec<RecordDesc>;
-            let single_input: RecordDesc;
-
-            if let Some(input) = input {
-                println!("Input file: {}", input);
-                inputs = RecordDesc::from_file(&input);
-                res.extend(
-                    place_search::Search::search_elements(&inputs)
-                        .expect("Error: Failed to search elements"),
-                );
-            } else if let Some(input_seq) = input_seq {
-                println!("Input sequence: {}", input_seq);
-                single_input = RecordDesc::new("GhInput", &input_seq);
-                res.extend(
-                    place_search::Search::search_elements_single_seq(&single_input)
-                        .expect("Error: Failed to search elements"),
-                );
-            }
-
-            let output = print_search(res);
-            if print {
-                println!("{}", output);
-            } else if write {
-                let path = PathBuf::from(&outfile);
-                if let Err(e) = write_content(path, output) {
-                    eprintln!("Error writing to file: {}", e);
-                } else {
-                    println!("done at: {}", outfile);
-                }
-            }
+            output,
+        }) => {
+            let records = match input {
+                Some(path) => RecordDesc::try_from_file(&path)
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?,
+                None => vec![RecordDesc::new(
+                    "GhInput",
+                    &input_seq.ok_or("missing input")?,
+                )],
+            };
+            let results = Search::search_elements(&records)?;
+            output.emit("output.txt", &format_search(results))?;
         }
-        Commands::Query {
+        Some(Commands::Query {
             input,
             input_text,
-            id,
             ac,
-            print,
-            write,
-            outfile,
-        } => {
-            let mut inputs = vec![];
-            let mut res = vec![];
-
-            if let Some(input) = input {
-                println!("Input file: {}", input);
-                let input = fs::read_to_string(input).expect("Error: Failed to read file");
-                let input = input.lines().collect::<Vec<_>>();
-                for x in input {
-                    inputs.push(x.to_string());
+            output,
+            ..
+        }) => {
+            let text;
+            let keys = match input {
+                Some(path) => {
+                    text = fs::read_to_string(&path)
+                        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                    text.lines().collect::<Vec<_>>()
                 }
-            } else if let Some(input_seq) = input_text {
-                println!("Input text: {}", input_seq);
-                inputs.push(input_seq);
-            }
-            let inputs = inputs.iter().map(|x| x.as_str()).collect::<Vec<_>>();
+                None => vec![input_text.as_deref().ok_or("missing input")?],
+            };
+            let results = if ac {
+                Search::query_elements_by_ac(&keys)
+            } else {
+                Search::query_elements_by_id(&keys)
+            };
+            output.emit("output_query.txt", &format_query(results))?;
+        }
+    }
+    Ok(())
+}
 
-            if id {
-                res.extend(place_search::Search::query_elements_by_id(&inputs));
-            } else if ac {
-                res.extend(place_search::Search::query_elements_by_ac(&inputs));
-            }
+fn format_search(results: Vec<SearchResult<'_>>) -> String {
+    let mut text = String::new();
+    if results.is_empty() {
+        return text;
+    }
+    let mut rows = Vec::new();
+    for result in results {
+        writeln!(text, "ID: {}\tCount: {}", result.id, result.count).unwrap();
+        rows.extend(result.search_descs);
+    }
+    write!(text, "{}", SearchedDescList(rows)).unwrap();
+    text
+}
 
-            let output = print_query(res);
-            if print {
-                println!("{}", output);
-            } else if write {
-                let path = PathBuf::from(&outfile);
-                if let Err(e) = write_content(path, output) {
-                    eprintln!("Error writing to file: {}", e);
-                } else {
-                    println!("done at: {}", outfile);
+fn format_query(results: Vec<Option<SeqDesc>>) -> String {
+    let mut text = String::new();
+    for (i, result) in results.into_iter().enumerate() {
+        match result {
+            Some(row) => writeln!(
+                text,
+                "ID: {}\tAccession: {}\tDescription: {}",
+                row.id, row.ac, row.de
+            ),
+            None => writeln!(text, "No result found<No.{i}>"),
+        }
+        .unwrap();
+    }
+    text
+}
+
+#[derive(Args)]
+struct Output {
+    /// Print to stdout (default unless -w; use -p -w for both)
+    #[arg(short, long)]
+    print: bool,
+
+    /// Write a new file without overwriting existing files
+    #[arg(short, long)]
+    write: bool,
+
+    /// Output file (requires -w); an existing directory selects its output.txt
+    #[arg(short, long, requires = "write")]
+    outfile: Option<PathBuf>,
+}
+
+impl Output {
+    fn emit(&self, default_name: &str, text: &str) -> Result<(), String> {
+        if self.write {
+            let path = match &self.outfile {
+                Some(path) if path.is_dir() => path.join("output.txt"),
+                Some(path) if path.to_string_lossy().ends_with(std::path::is_separator) => {
+                    return Err(format!("not an existing directory: {}", path.display()));
                 }
-                println!("Output method: write to {}", outfile);
-            }
+                Some(path) => path.clone(),
+                None => PathBuf::from(default_name),
+            };
+            write_content(&path, |file| file.write_all(text.as_bytes()))
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         }
+        if self.print || !self.write {
+            let mut stdout = io::stdout().lock();
+            stdout
+                .write_all(text.as_bytes())
+                .and_then(|_| stdout.flush())
+                .map_err(|e| format!("cannot write stdout: {e}"))?;
+        }
+        Ok(())
     }
 }
 
-fn print_search(res: Vec<SearchResult>) -> String {
-    let mut output = String::new();
-    for x in res.clone() {
-        output.push_str(&format!("ID: {}\t", x.id));
-        output.push_str(&format!("Count: {}\t", x.count));
-        output.push_str("\n");
-    }
-    for x in res {
-        let seqs = placecare::io::SearchedDescList::from(x.search_descs);
-        output.push_str(&format!("{}\n", seqs));
-    }
-    output
-}
-
-fn print_query(res: Vec<Option<SeqDesc>>) -> String {
-    let mut output = String::new();
-    for (i, x) in res.iter().enumerate() {
-        if let Some(x) = x {
-            output.push_str(&format!("ID: {}\t", x.id));
-            output.push_str(&format!("Accession: {}\t", x.ac));
-            output.push_str(&format!("Description: {}\t", x.de));
-            output.push_str("\n");
-        } else {
-            output.push_str(&format!("No result found<No.{}>\n", i));
-        }
-    }
-    output
-}
-
-fn write_content(path: PathBuf, content: String) -> Result<(), std::io::Error> {
-    if path.is_dir() {
-        let file_path = path.join("output.txt");
-        let mut file = fs::File::create(file_path)?;
-        file.write_all(content.as_bytes())?;
-    } else {
-        if let Some(parent) = path.parent() {
-            if !parent.exists() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-        let mut file = fs::File::create(path)?;
-        file.write_all(content.as_bytes())?;
-    }
-
+fn write_content(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    write(temp.as_file_mut())?;
+    temp.flush()?;
+    temp.as_file().sync_all()?;
+    // Check for conflicts at publication, not just before writing the data.
+    temp.persist_noclobber(path).map_err(|e| e.error)?;
     Ok(())
 }
 
@@ -149,112 +166,124 @@ fn write_content(path: PathBuf, content: String) -> Result<(), std::io::Error> {
 #[command(next_line_help = true)]
 #[command(
     author = "bio-here",
-    version = "1.1.0", 
-    about = "Cis-regulatory element search tool using PLACE database", 
+    version,
+    about = "Cis-regulatory element search tool using PLACE database",
     long_about = None
 )]
+#[command(arg_required_else_help = true, args_conflicts_with_subcommands = true)]
 struct Cli {
+    /// Show the bundled PLACE snapshot, data attribution and software license
+    #[arg(long)]
+    data_info: bool,
+
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    #[command(name = "search", about = "Search for elements")]
+    /// Search for elements
+    #[command(group(ArgGroup::new("source").required(true).args(["input", "input_seq"])))]
+    #[command(after_help = "With -w and no -o, write output.txt in the working directory.")]
     Search {
-        // Input method: default is file
-        // 0. file - to read from a file
-        // 1. seq - to read from a sequence
-        #[arg(
-            short = 'i',
-            long,
-            conflicts_with("input_seq"),
-            help = "Input file path",
-            group = "inputs"
-        )]
-        input: Option<String>,
+        /// Input file path
+        #[arg(short, long)]
+        input: Option<PathBuf>,
 
-        #[arg(
-            short = 's',
-            long,
-            conflicts_with("input"),
-            help = "Input sequence",
-            group = "inputs"
-        )]
+        /// Input sequence
+        #[arg(short = 's', long, value_parser = NonEmptyStringValueParser::new())]
         input_seq: Option<String>,
 
-        // Output method: default is print
-        // 0. print - to print to stdout
-        // 1. write - to write to a file uses the input path
-        #[arg(short = 'p', long, help = "Output method: print")]
-        print: bool,
-
-        #[arg(short = 'w', long, help = "Output method: write")]
-        write: bool,
-
-        #[arg(
-            short = 'o',
-            long,
-            required_if_eq("write", "true"),
-            default_value = "output.txt",
-            help = "Output file path"
-        )]
-        outfile: String,
+        #[command(flatten)]
+        output: Output,
     },
 
-    #[command(name = "query", about = "Query the PLACE database")]
+    /// Query PLACE metadata by ID (default) or accession
+    #[command(group(ArgGroup::new("source").required(true).args(["input", "input_text"])))]
+    #[command(after_help = "With -w and no -o, write output_query.txt in the working directory.")]
     Query {
-        // Input method: default is file
-        // 0. file - to read from a file
-        // 1. seq - to read from a sequence
-        #[arg(
-            short = 'i',
-            long,
-            conflicts_with("input_seq"),
-            help = "Input file path",
-            group = "inputs"
-        )]
-        input: Option<String>,
+        /// UTF-8 file with one key per line
+        #[arg(short, long)]
+        input: Option<PathBuf>,
 
-        #[arg(
-            short = 's',
-            long,
-            conflicts_with("input"),
-            help = "Input string contains the query texts",
-            group = "inputs"
-        )]
+        /// One key; for a leading hyphen use --input-text=-300CORE
+        #[arg(short = 's', long, value_parser = NonEmptyStringValueParser::new())]
         input_text: Option<String>,
 
-        // Query method: default is id
-        // 0. id - to query by id
-        // 1. ac - to query by accession
-        #[arg(short = 'q', long, conflicts_with("ac"), help = "Query method: id")]
+        /// Look up IDs (default)
+        #[arg(short = 'q', long, conflicts_with = "ac")]
         id: bool,
 
-        #[arg(
-            short = 'a',
-            long,
-            conflicts_with("id"),
-            help = "Query method: accession"
-        )]
+        /// Look up accessions
+        #[arg(short = 'a', long)]
         ac: bool,
 
-        // Output method: default is print
-        // 0. print - to print to stdout
-        // 1. write - to write to a file uses the input path
-        #[arg(short = 'p', long, help = "Output method: print")]
-        print: bool,
-
-        #[arg(short = 'w', long, help = "Output method: write")]
-        write: bool,
-
-        #[arg(
-            short = 'o',
-            long,
-            required_if_eq("write", "true"),
-            default_value = "output_query.txt",
-            help = "Output file path"
-        )]
-        outfile: String,
+        #[command(flatten)]
+        output: Output,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use placecare::io::SearchedDesc;
+
+    #[test]
+    fn interrupted_write_never_publishes_partial_data() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        fs::create_dir_all(&root).unwrap();
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let path = dir.path().join("report");
+        let result = write_content(&path, |file| {
+            file.write_all(b"partial")?;
+            assert!(!path.exists());
+            Err(io::Error::other("interrupted write"))
+        });
+        assert_eq!(result.unwrap_err().to_string(), "interrupted write");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // Another writer creates the destination while our temporary file is open.
+        let result = write_content(&path, |file| {
+            file.write_all(b"ours")?;
+            fs::write(&path, b"theirs")
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"theirs");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn manual_rows_keep_boundaries_and_share_a_single_header() {
+        // Formatting only: the seventh field is deliberately redacted.
+        let first = SearchedDesc::new("one", 1, 4, 1, "E1", 3, "…", "A1", "中文, \"quote\"");
+        let last = SearchedDesc::new("two", 5, 6, 0, "E2", 1, "…", "A2", "end");
+        let text = format_search(vec![
+            SearchResult::new("one", vec![first]),
+            SearchResult::new("zero", vec![]),
+            SearchResult::new("two", vec![last]),
+        ]);
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(
+            lines[..3],
+            [
+                "ID: one\tCount: 1",
+                "ID: zero\tCount: 0",
+                "ID: two\tCount: 1"
+            ]
+        );
+        assert_eq!(lines.len(), 6);
+        assert_eq!(
+            lines[3],
+            "Query ID\tQuery Start\tQuery End\tQuery Direction\tElement ID\tElement Length\tElement Sequence\tElement Accession\tElement Description"
+        );
+        assert_eq!(lines[4], "one\t1\t4\t1\tE1\t3\t…\tA1\t中文, \"quote\"");
+        assert_eq!(lines[5], "two\t5\t6\t0\tE2\t1\t…\tA2\tend");
+        for line in &lines[4..] {
+            let fields: Vec<_> = line.split('\t').collect();
+            assert_eq!(fields.len(), 9);
+            let number = |i: usize| fields[i].parse::<usize>().unwrap();
+            assert_eq!(number(2) - number(1), number(5));
+        }
+        assert!(text.ends_with("end\n"));
+    }
 }

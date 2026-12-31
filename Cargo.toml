@@ -1,14 +1,16 @@
 [package]
 name = "placecare"
 authors = ["Zhixia <zhixiaovo@gmail.com>"]
-version = "1.1.0"
+version = "2.0.0"
 edition = "2024"
-license = "MIT"
+# Software (LICENSE) and bundled data (PLACE-DATA.md), respectively.
+license = "MIT AND CC-BY-SA-2.1-JP"
+exclude = ["/src/db_file/place.db"]
 keywords = ["bioinformatics", "sequence-search",]
 categories = ["command-line-utilities", "science"]
 
-description = "A toolkit to quickly search for cis-acting regulatory elements using the PLACE database"
-homepage = "https://bio-here.github.io/placecare"
+description = "An offline command-line tool and Rust library for plant regulatory element records from PLACE"
+homepage = "https://bio-here.github.io/project/placecare"
 documentation = "https://docs.rs/placecare"
 repository = "https://github.com/bio-here/placecare"
 
@@ -28,15 +30,20 @@ name = "placecare"
 path = "src/lib.rs"
 
 [build-dependencies]
+sha2 = "0.10"
 bincode = "2.0.1"
 env_logger = "0.11.8"
 log = "0.4"
+
+[dev-dependencies]
+sha2 = "0.10"
 
 [dependencies]
 bincode = "2.0.1"
 lazy_static = "1.5.0"
 bio = "2.2.0"
 rayon = "1.10.0"
+tempfile = "3"
 clap = {version = "4.5" , features = ["derive"]}
 
 [package.metadata.docs.rs]

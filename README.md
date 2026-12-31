@@ -1,97 +1,68 @@
-[![Version](https://img.shields.io/badge/version-1.1.0-green.svg?style=for-the-badge)]()
-[![GitHub](https://img.shields.io/badge/github-bio--here%2Fplacecare-blue.svg?style=for-the-badge)](https://github.com/bio-here/placecare)
-[![Crates.io](https://img.shields.io/crates/v/placecare?style=for-the-badge)](https://crates.io/crates/placecare)
-[![Documentation](https://img.shields.io/docsrs/placecare/latest?style=for-the-badge)](https://docs.rs/placecare)
-[![License](https://img.shields.io/crates/l/MIT.svg?style=for-the-badge)]()
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/bio-here/placecare)
+# <img src="assets/mark.svg" width="52" height="52" align="absmiddle" alt=""> placecare
 
-Read documentation in other languages:
-- [中文](README-zh.md)
+[Bio-Here](https://github.com/bio-here/bio-here) · [Guide](https://bio-here.github.io/project/placecare) · [Releases](https://github.com/bio-here/placecare/releases) · [crates.io](https://crates.io/crates/placecare) · [Rust API](https://docs.rs/placecare) · [中文](README-zh.md)
 
-# PLACE-CARE
+placecare provides a local CLI and Rust library for the [PLACE archive](https://dbarchive.biosciencedbc.jp/en/place/data-3.html). See the [data notice](PLACE-DATA.md) for provenance and redistribution terms. No upload or live database is needed.
 
-placecare is a tool for predicting cis-acting elements based on string search algorithms using the PLACE database.
+## Build and verify this checkout
 
-With placecare, you can:
-
-1. Upload sequence files to search for cis-acting elements.
-
-2. Quickly retrieve relevant information through PLACE database's id and ac
-(Data comes from the place.seq file provided by the official PLACE website)
-
-
-# Installation
-
-If your computer has the Rust toolchain, you can install our command-line program with the following command:
+The examples describe this source tree, not necessarily an older release. With Rust installed, run these commands from the crate directory. Once the locked dependencies are cached, they work offline:
 
 ```shell
-cargo install placecare
+cargo build --locked --offline
+cargo run --locked --offline -- --data-info
+cargo run --locked --offline -- query --help
+cargo run --locked --offline -- query --input-text=-300CORE
+cargo run --locked --offline -- query -a -s S000001
+cargo test --locked --offline
 ```
 
-If you don't have the Rust toolchain installed, you can also download our compiled binary files directly from GitHub's Release:
-- [Release](https://bio-here.github.io/placecare/release)
+The two lookups return the same entry. Use `--input-text=` for an ID starting with a hyphen. To install this checkout, use `cargo install --path . --locked`. Published versions are available on [crates.io](https://crates.io/crates/placecare) and [GitHub Releases](https://github.com/bio-here/placecare/releases).
 
+## CLI contract
 
-If you want to use our library, you just need to:
-```shell
-cargo add placecare
-```
+Both `query` and `search` require exactly one of `-i/--input` (file) and `-s` (nonempty inline value: `--input-text` for query, `--input-seq` for search). No arguments or conflicting options cause a usage error. An empty file is a valid empty batch: zero result bytes.
 
-# Usage
+`query` uses exact, case-sensitive IDs by default (`-q/--id`); `-a/--ac` selects accessions instead. A UTF-8 file supplies one key per line, without trimming or skipping blank lines. Results preserve order and duplicates. A hit is one line of three tab-separated fields labeled `ID:`, `Accession:`, `Description:`. A miss is a result, not a failure: `No result found<No.0>` for the first key (zero-based index), exit status 0 if I/O succeeds.
 
-See more on [bio-here/placecare](https://bio-here.github.io/placecare)
+| Options | Destination |
+| --- | --- |
+| Neither flag or `-p/--print` alone | stdout only |
+| `-w/--write` alone | File only; stdout stays empty |
+| `-p -w` | File first, then identical bytes on stdout |
+| `-o/--outfile PATH` | Requires `-w`; otherwise a usage error |
 
-This section introduces how to use our library.
-The core functionality of placehere is written in the `place_search` module, I/O operations are written in the `io` module,
-and the `place_desc` module describes the PLACE data.
+Without `-o`, `-w` creates `output_query.txt` (query) or `output.txt` (search) in the working directory. For compatibility, an explicit existing directory means **`output.txt` inside that directory for either command**. Otherwise supply a file path; missing parent directories are created. Use an existing directory when requesting directory mode.
 
-## Search Elements
+Files are staged in the destination directory, flushed and synced before publication without replacement. Existing files, including the input, are never overwritten. Usage and I/O failures return nonzero, with diagnostics on stderr. File failure suppresses printing; a later stdout failure does not undo a completed file.
 
-We provide multiple ways to input sequences, as shown below:
-```rust
-use placehere::io::RecordDesc;
+## Output compatibility
 
-let input = vec![RecordDesc::new("Gh_01", "TTATAGACTCGATGGCCGCGCGG")];
-let input = RecordDesc::from_file("./input.fasta");
-let input = RecordDesc::from_string("\
->Gh_01
-ATATCCGGATGGCATGCTGATC
-");
-let input = RecordDesc::from_records(bio::io::fasta::Reader::new("./input.fasta"));
+- Unlike older builds, default printing and default ID lookup are active, `-p -w` does both, and stdout contains no input echo, debug messages or success notices. No extra blank lines or trailing separator tabs are added.
+- For a nonempty `search` batch, one `ID:` / `Count:` summary line per record comes first (including zero counts), then **one** detail header for the entire batch, not one per record. The whole report is not a rectangular TSV. The nine tab-separated detail fields, in order, are **Query ID, Query Start, Query End, Query Direction, Element ID, Element Length, Element Sequence, Element Accession, Element Description**. Text fields are not quoted or escaped. A separator after field nine in old rows produced a spurious tenth field.
+- Coordinates are unchanged. For ASCII input, both directions use the original query's **1-based, half-open** interval `[Query Start, Query End)`. Start is included; End is excluded and can equal input length + 1. End − Start equals Element Length. Direction `1` means `+`, `0` means `-`. A hand-written interval `[1, 4)` covers positions 1–3. These are not the zero-based miss indices used by `query`.
 
-let mut f = File::open("input.txt").unwrap();
-let input = RecordDesc::from_reader(f);
-```
+## Rust API
 
-Then we can search:
+With this crate as a dependency, the following example uses only embedded metadata:
+
 ```rust
 use placecare::place_search::Search;
 
-// Search for a single element
-let result = Search::search_element(input).unwrap();
-
-// Search for multiple elements
-let result = Search::search_elements(input).unwrap();
+let rows = Search::query_elements_by_id(&["-300CORE", "not-a-key"]);
+assert_eq!(rows[0].as_ref().unwrap().ac, "S000001");
+assert!(rows[1].is_none());
+let rows = Search::query_elements_by_ac(&["S000001"]);
+assert_eq!(rows[0].as_ref().unwrap().id, "-300CORE");
 ```
 
-You can view the definitions in the `place_desc` module to understand the output information.
-
-## Query Element Information
-
-We can use the following methods to query element information in the PLACE database.
-```rust
-use placecare::search::Search;
-
-The function will return a vector of Option<SeqDesc>
-// for which is a result of the input sequence.
-let e1: Vec<Option<SeqDesc>> = query_elements_by_id(&vec!["TATABOX1", "TATABOX2"]);
-let e2: Vec<Option<SeqDesc>> = query_elements_by_ac(&vec!["S000023", "S000260"]);
-```
-
-# Tips
-
-## IUPAC Ambiguous Bases
-The PLACE database uses IUPAC ambiguous base symbols ([Wikipedia](https://en.wikipedia.org/wiki/Nucleic_acid_notation)) to represent multiple possible bases.
+Both methods return `Vec<Option<placecare::place_desc::SeqDesc>>`. The CLI selects three fields; `SeqDesc`'s separate `Display` still prints a 12-column header and row. `placecare::io::RecordDesc` exposes `try_from_file`, `try_from_reader`, `try_from_records` and `try_from_string`, all returning `std::io::Result<Vec<RecordDesc>>`. The legacy `from_*` methods still panic on errors. `Search::search_elements` now returns the first error instead of reporting partial success.
 
 # License
-placecare is an open-source project under the MIT license. You are free to use, modify, and distribute this software, but please retain the original author's copyright notice and license information.
+
+- Software: [MIT](LICENSE).
+- PLACE source and embedded database: [CC BY-SA 2.1 Japan](https://creativecommons.org/licenses/by-sa/2.1/jp/). Keep the attribution on redistribution. See the [data notice](PLACE-DATA.md).
+
+Run `placecare --data-info` on a build from this source tree to view the snapshot, checksum and licenses offline. Older binaries may lack this option.
+
+> PLACE © National Institute of Agrobiological Sciences licensed under CC Attribution-Share Alike 2.1 Japan

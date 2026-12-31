@@ -25,9 +25,9 @@ lazy_static! {
 /// The function will only run in lazy_static context.
 ///
 /// The `init_place_db` function initializes the PLACE database
-/// from the file that serialized into the source while building the `placecare`.
+/// from the snapshot verified and serialized by build.rs.
 fn init_place_db() -> Result<PlaceDB, String> {
-    let place_db: &[u8] = include_bytes!("./db_file/place.db");
+    let place_db: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/place.db"));
 
     let read_config = bincode::config::standard().with_variable_int_encoding();
 

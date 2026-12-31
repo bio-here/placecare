@@ -12,37 +12,21 @@ use std::sync::Mutex;
 pub struct Search;
 
 impl Search {
-    /// The function is to search element in PLACE database,
-    /// by input your query string that is fasta format.
-    ///
-    /// When there's multiple sequences in the query,
-    /// The function will run multiple threads to increase the speed.
-    ///
+    /// Process records in order. Return the first error instead of a partial batch.
     pub fn search_elements(
         query: &[RecordDesc],
-    ) -> Result<Vec<SearchResult>, Box<dyn std::error::Error>> {
-        let mut res_p: Vec<SearchResult> = Vec::new();
-
-        // not gonna use rayon as it's a overhead for small data.
-        query
-            .iter()
-            .for_each(|seq| match Self::search_elements_single_seq(&seq) {
-                Ok(r) => {
-                    res_p.extend(r);
-                }
-                Err(e) => {
-                    println!("Error: {}", e);
-                }
-            });
-
-        let res = res_p.to_owned();
-        Ok(res)
+    ) -> Result<Vec<SearchResult<'_>>, Box<dyn std::error::Error>> {
+        let mut results = Vec::new();
+        for record in query {
+            results.extend(Self::search_elements_single_seq(record)?);
+        }
+        Ok(results)
     }
 
     /// The function is to search on 1 sequence.
     pub fn search_elements_single_seq(
         query: &RecordDesc,
-    ) -> Result<Vec<SearchResult>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<SearchResult<'_>>, Box<dyn std::error::Error>> {
         let mut searched: Vec<SearchedDesc> = vec![];
         let pre_size = query.len() / 5;
 
@@ -64,7 +48,7 @@ impl Search {
     fn search_element_exact(
         query: &RecordDesc,
         presize: usize,
-    ) -> Result<Vec<SearchedDesc>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<SearchedDesc<'_>>, Box<dyn std::error::Error>> {
         let seqs = &PLACE_DB.seq_desc.exact;
         let descs = Mutex::new(Vec::with_capacity(presize));
 
@@ -120,7 +104,7 @@ impl Search {
     fn search_element_iupac(
         query: &RecordDesc,
         presize: usize,
-    ) -> Result<Vec<SearchedDesc>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<SearchedDesc<'_>>, Box<dyn std::error::Error>> {
         let seqs = &PLACE_DB.seq_desc.iupac;
         let descs = Mutex::new(Vec::with_capacity(presize));
 
@@ -131,10 +115,10 @@ impl Search {
             for &start in &matches {
                 let end = start + pattern.sq.len();
                 let searched = SearchedDesc::new(
-                    &query.id(),  // id
-                    start + 1,    // start position (1-based)
-                    end + 1,      // end position (1-based)
-                    1,            // sequence direction
+                    &query.id(),      // id
+                    start + 1,        // start position (1-based)
+                    end + 1,          // end position (1-based)
+                    1,                // sequence direction
                     &pattern.id,      // element id
                     pattern.sq.len(), // element length
                     &pattern.sq,      // element sequence
@@ -158,11 +142,11 @@ impl Search {
                     query.len() + 1 - end,   // start position
                     query.len() + 1 - start, // end position
                     0,                       // sequence direction
-                    &pattern.id,                 // element id
-                    pattern.sq.len(),            // element length
-                    &pattern.sq,                 // element sequence
-                    &pattern.ac,                 // element accession number
-                    &pattern.de,                 // element description
+                    &pattern.id,             // element id
+                    pattern.sq.len(),        // element length
+                    &pattern.sq,             // element sequence
+                    &pattern.ac,             // element accession number
+                    &pattern.de,             // element description
                 );
                 partial_descs.push(searched);
             }
@@ -189,7 +173,6 @@ impl Search {
 
     /// Query elements by AC.
     pub fn query_elements_by_ac(query: &[&str]) -> Vec<Option<SeqDesc>> {
-        println!("{:?}", query);
         let map = &PLACE_DB.seq_index.ac_index;
         let mut elements = Vec::new();
 

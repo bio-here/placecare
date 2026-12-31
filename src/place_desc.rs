@@ -27,8 +27,7 @@ pub struct SeqBuilder {
     pub all: Vec<SeqDesc>,
 }
 
-/// This struct is structured according to [place.seq]
-///
+/// Metadata fields from a `place.seq` entry.
 #[derive(Decode, Debug, Clone)]
 pub struct SeqDesc {
     pub id: String,
@@ -47,16 +46,37 @@ pub struct SeqDesc {
 
 impl std::fmt::Display for SeqDesc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let header = format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "ID",
+            "Accession",
+            "Date",
+            "Description",
+            "Keywords",
+            "Organism Source",
+            "Reference Authors",
+            "Reference Title",
+            "Reference Location",
+            "Reference Details",
+            "Reference Comments",
+            "Sequence"
+        );
 
-        let header = format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            "ID", "Accession", "Date", "Description", "Keywords", "Organism Source",
-            "Reference Authors", "Reference Title", "Reference Location",
-            "Reference Details", "Reference Comments", "Sequence");
-
-            let row = format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            self.id, self.ac, self.dt, self.de,
-            self.kw.join(", "), self.os, self.ra, self.rt, self.rl,
-            self.rd, self.rc, self.sq);
+        let row = format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            self.id,
+            self.ac,
+            self.dt,
+            self.de,
+            self.kw.join(", "),
+            self.os,
+            self.ra,
+            self.rt,
+            self.rl,
+            self.rd,
+            self.rc,
+            self.sq
+        );
 
         write!(f, "{}{}", header, row)
     }

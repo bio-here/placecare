@@ -1,45 +1,42 @@
 use bincode::Encode;
 use env_logger::Builder;
 use log::info;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
-use std::fs::File;
-
-///
-/// This file will be run before the main build process.
-/// Some jobs are done here:
-///
-/// 1. Log the building process.
-/// 2. Serialize the place.seq files.
-///
+use std::path::PathBuf;
 
 fn main() {
-    let _out_dir = std::env::var("OUT_DIR").unwrap();
+    println!("cargo:rerun-if-changed=db_place/place.seq");
+    println!("cargo:rerun-if-changed=PLACE-DATA.md");
     Builder::new().filter_level(log::LevelFilter::Info).init();
 
-    if std::path::Path::new("src/db_file/place.db").exists() {
-        info!("place.db already exists, skipping serialization.");
-        return;
+    let source = fs::read_to_string("db_place/place.seq")
+        .expect("Cannot read db_place/place.seq as UTF-8")
+        .replace("\r\n", "\n");
+    let notice = fs::read_to_string("PLACE-DATA.md").expect("Cannot read PLACE-DATA.md as UTF-8");
+    let mut hashes = notice.lines().filter_map(|s| s.strip_prefix("- SHA-256: "));
+    let (Some(expected), None) = (hashes.next(), hashes.next()) else {
+        panic!("PLACE-DATA.md must contain exactly one '- SHA-256: <digest>' line");
+    };
+    let actual = format!("{:x}", Sha256::digest(source.as_bytes()));
+    if actual != expected {
+        panic!(
+            "db_place/place.seq SHA-256 mismatch after CRLF to LF normalization: \
+             expected {expected} (PLACE-DATA.md), got {actual}"
+        );
     }
-    place_db_serialize();
-}
 
-fn place_db_serialize() {
-    let place_seq_file =
-        fs::read_to_string("./db_place/place.seq").expect("File<place.seq> not found");
-
-    let seq_descs = SeqDesc::from_place_seq(&place_seq_file);
+    let seq_descs = SeqDesc::from_place_seq(&source);
     let place_index = PlaceIndex::from_descs(&seq_descs);
     let place_seq = SeqBuilder::from_seq_builder(seq_descs);
     let place_db = PlaceDB::new(place_seq, place_index);
 
-    let seq_db = File::create("src/db_file/place.db").expect("Failed to open file for writing");
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo must set OUT_DIR"));
     let config = bincode::config::standard().with_variable_int_encoding();
-
-    let mut writer = std::io::BufWriter::new(seq_db);
-    let _length = bincode::encode_into_std_write(place_db, &mut writer, config)
-        .expect("Failed to serialize place_db");
+    let bytes = bincode::encode_to_vec(place_db, config).expect("Failed to serialize place_db");
+    fs::write(out_dir.join("place.db"), bytes).expect("Failed to write OUT_DIR/place.db");
 }
 
 #[derive(Encode, Debug)]
@@ -112,6 +109,16 @@ pub struct SeqDesc {
     pub sq: String,      // sequence
 }
 
+// In this snapshot wraps are between words, even "elicitor-" / "or"
+// and "to" / "-58". Keep punctuation and interior whitespace verbatim.
+// Separate distinct citations without introducing new rows in tabular output.
+fn append_text(field: &mut String, value: &str, continuation: bool) {
+    if !field.is_empty() {
+        field.push_str(if continuation { " " } else { " | " });
+    }
+    field.push_str(value.trim());
+}
+
 impl SeqDesc {
     fn new(
         id: String,
@@ -173,16 +180,20 @@ impl SeqDesc {
                 let mut rd = String::new();
                 let mut rc = String::new();
 
+                let mut previous = "";
                 for &line in rest {
                     if line.len() < 2 {
                         continue;
                     }
 
-                    match &line[0..2] {
+                    let tag = &line[..2];
+                    let continuation = previous == tag;
+                    previous = tag;
+                    match tag {
                         "ID" | "SQ" => {} // Processed on line 63, 64
                         "AC" => ac.push_str(&line[2..].trim()),
                         "DT" => dt.push_str(&line[2..].trim()),
-                        "DE" => de.push_str(&line[2..].trim()),
+                        "DE" => append_text(&mut de, &line[2..], continuation),
                         "KW" => {
                             kw.extend(
                                 line[2..]
@@ -193,11 +204,11 @@ impl SeqDesc {
                             );
                         }
                         "OS" => os.push_str(&line[2..].trim()),
-                        "RA" => ra.push_str(&line[2..].trim()),
-                        "RT" => rt.push_str(&line[2..].trim()),
-                        "RL" => rl.push_str(&line[2..].trim()),
-                        "RD" => rd.push_str(&line[2..].trim()),
-                        "RC" => rc.push_str(&line[2..].trim()),
+                        "RA" => append_text(&mut ra, &line[2..], continuation),
+                        "RT" => append_text(&mut rt, &line[2..], continuation),
+                        "RL" => append_text(&mut rl, &line[2..], continuation),
+                        "RD" => append_text(&mut rd, &line[2..], continuation),
+                        "RC" => append_text(&mut rc, &line[2..], continuation),
                         "" => {} // Other empty lines
                         _ => {
                             info!("Unknown line: {:?}", line);

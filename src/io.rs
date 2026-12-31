@@ -34,49 +34,53 @@ impl RecordDesc {
         self.len
     }
 
-    /// create new RecordDescs from fasta records of [bio] crate.
-    pub fn from_records<B>(records: Records<B>) -> Vec<Self>
-    where
-        B: std::io::BufRead + Debug,
-    {
-        let mut res = vec![];
-        for record in records {
-            let record = record.expect("Error<bio>: Failed to read record");
-            let id = record.id();
-            let seq = record.seq().to_owned();
-            let seq = std::str::from_utf8(&seq).expect("Error<bio>: Invalid UTF-8");
-
-            res.push(Self::new(id, &seq));
-        }
-        res
+    /// Read records in order, returning the first read or UTF-8 error.
+    pub fn try_from_records<B: std::io::BufRead>(
+        records: Records<B>,
+    ) -> std::io::Result<Vec<Self>> {
+        records
+            .map(|record| {
+                let record = record?;
+                let seq = std::str::from_utf8(record.seq())
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                Ok(Self::new(record.id(), seq))
+            })
+            .collect()
     }
 
-    /// create new RecordDescs from a Reader.
-    pub fn from_reader<R>(reader: R) -> Vec<Self>
-    where
-        R: std::io::Read + Debug,
-    {
-        let reader = bio::io::fasta::Reader::new(reader);
-        Self::from_records(reader.records())
+    /// Read from a stream. An empty stream yields an empty vector.
+    pub fn try_from_reader<R: std::io::Read>(reader: R) -> std::io::Result<Vec<Self>> {
+        Self::try_from_records(bio::io::fasta::Reader::new(reader).records())
     }
 
-    /// create new RecordDescs from a file.
-    pub fn from_file<P>(reader: P) -> Vec<Self>
-    where
-        P: AsRef<std::path::Path> + std::fmt::Display + Debug,
-    {
-        let reader =
-            bio::io::fasta::Reader::from_file(reader).expect("Error<bio>: Failed to read file");
-        Self::from_records(reader.records())
+    /// Open and read a file, propagating open and record errors.
+    pub fn try_from_file<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<Vec<Self>> {
+        Self::try_from_reader(std::fs::File::open(path)?)
     }
 
-    /// create new RecordDescs from a string.
-    pub fn from_string<P>(string: P) -> Vec<Self>
-    where
-        P: AsRef<str> + std::fmt::Display,
-    {
-        let reader = bio::io::fasta::Reader::new(string.as_ref().as_bytes());
-        Self::from_records(reader.records())
+    /// Read records from in-memory text.
+    pub fn try_from_string<P: AsRef<str>>(text: P) -> std::io::Result<Vec<Self>> {
+        Self::try_from_reader(text.as_ref().as_bytes())
+    }
+
+    /// Compatibility wrapper. Panics on error; prefer [Self::try_from_records].
+    pub fn from_records<B: std::io::BufRead + Debug>(records: Records<B>) -> Vec<Self> {
+        Self::try_from_records(records).expect("Failed to read records")
+    }
+
+    /// Compatibility wrapper. Panics on error; prefer [Self::try_from_reader].
+    pub fn from_reader<R: std::io::Read + Debug>(reader: R) -> Vec<Self> {
+        Self::try_from_reader(reader).expect("Failed to read stream")
+    }
+
+    /// Compatibility wrapper. Panics on error; prefer [Self::try_from_file].
+    pub fn from_file<P: AsRef<std::path::Path> + std::fmt::Display + Debug>(path: P) -> Vec<Self> {
+        Self::try_from_file(path).expect("Failed to read file")
+    }
+
+    /// Compatibility wrapper. Panics on error; prefer [Self::try_from_string].
+    pub fn from_string<P: AsRef<str> + std::fmt::Display>(text: P) -> Vec<Self> {
+        Self::try_from_string(text).expect("Failed to read text")
     }
 }
 
@@ -102,8 +106,10 @@ impl<'a> SearchResult<'a> {
     }
 }
 
-// TODO： usize -> String -> str
-/// The structure is used to describe the searched element in the database.
+/// One nine-field detail row, without a trailing delimiter.
+/// For ASCII input both directions use 1-based, half-open query coordinates:
+/// `[q_start, q_end)`, with `q_end - q_start == e_len` for generated rows.
+/// The exclusive end may be one past the input length. Direction: 1 = +, 0 = -.
 #[derive(Clone, Debug)]
 pub struct SearchedDesc<'a> {
     pub q_id: &'a str,   // input query sequence id
@@ -145,9 +151,9 @@ impl<'a> SearchedDesc<'a> {
 
 impl<'a> std::fmt::Display for SearchedDesc<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
+        writeln!(
             f,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             self.q_id,
             self.q_start,
             self.q_end,
@@ -172,24 +178,13 @@ impl<'a> From<Vec<SearchedDesc<'a>>> for SearchedDescList<'a> {
 
 impl<'a> std::fmt::Display for SearchedDescList<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut res = String::new();
-        let header = format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            "Query ID",
-            "Query Start",
-            "Query End",
-            "Query Direction",
-            "Element ID",
-            "Element Length",
-            "Element Sequence",
-            "Element Accession",
-            "Element Description"
-        );
-        res.push_str(&header);
-        let mut rows = String::new();
+        writeln!(
+            f,
+            "Query ID\tQuery Start\tQuery End\tQuery Direction\tElement ID\tElement Length\tElement Sequence\tElement Accession\tElement Description"
+        )?;
         for desc in &self.0 {
-            rows.push_str(&desc.to_string());
+            write!(f, "{desc}")?;
         }
-        write!(f, "{}{}", header, rows)
+        Ok(())
     }
 }
