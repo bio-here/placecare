@@ -60,6 +60,12 @@ assert_eq!(rows[0].as_ref().unwrap().id, "-300CORE");
 
 两个方法均返回 `Vec<Option<placecare::place_desc::SeqDesc>>`。CLI 只选取三个字段；`SeqDesc` 自身的 `Display` 仍输出 12 列表头和数据行。`placecare::io::RecordDesc` 新增 `try_from_file`、`try_from_reader`、`try_from_records` 和 `try_from_string`，均返回 `std::io::Result<Vec<RecordDesc>>`。旧 `from_*` 方法仍会在错误时 panic。`Search::search_elements` 现在遇到首个错误即返回，不再把部分成功当作全部成功。
 
+## 如何引用 placecare
+
+Lau, Z. (2026). *placecare* (Version 2.0.0) [Computer software]. Bio-Here. [发行版 v2.0.0](https://github.com/bio-here/placecare/releases/tag/v2.0.0)。
+
+可用[引用文件](CITATION.cff)或[下载 BibTeX](https://bio-here.github.io/zh/citation#placecare)。使用 PLACE 数据时，请另引 [PLACE 论文](https://doi.org/10.1093/nar/27.1.297)，并记录 `placecare --data-info` 输出的源文件摘要。
+
 # 协议
 
 - 软件代码：[MIT](LICENSE)。
