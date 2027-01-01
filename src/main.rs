@@ -230,9 +230,7 @@ mod tests {
 
     #[test]
     fn interrupted_write_never_publishes_partial_data() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        fs::create_dir_all(&root).unwrap();
-        let dir = tempfile::tempdir_in(root).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("report");
         let result = write_content(&path, |file| {
             file.write_all(b"partial")?;
