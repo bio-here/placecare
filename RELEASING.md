@@ -18,6 +18,14 @@ The [software license](LICENSE) and the [PLACE notice](PLACE-DATA.md) apply to d
 4. Include `LICENSE` and `PLACE-DATA.md` next to the executable in each download bundle. For a standalone executable, also attach both files to the release. Keep the offline notice available in the executable itself.
 5. Include the following credit in the release description. Link to the data notice at the release tag, not a moving branch. Check the resulting page and attachments after publication.
 
+## Check the Zenodo archive
+
+Before tagging, validate [CITATION.cff](CITATION.cff) against the new version. Check the author and versioned links. Omit the previous commit, date and DOI if their replacements are unknown. Do not use a placeholder DOI.
+
+Publishing the GitHub release triggers the [Zenodo integration](https://help.zenodo.org/docs/vcs/enable-repository/). Match the archive to the tag. Confirm the MIT code license and the separate PLACE data terms and credit in [PLACE-DATA.md](PLACE-DATA.md). The PLACE paper DOI is not the software DOI.
+
+Verify the software version DOI before adding it to the citation file, README and versioned BibTeX in a follow-up commit. Use the concept DOI for the project as a whole. If archiving fails, check the integration before retrying. Do not move a tag, republish the release or upload a duplicate.
+
 ## Release description credit
 
 > PLACE © National Institute of Agrobiological Sciences licensed under CC Attribution-Share Alike 2.1 Japan
