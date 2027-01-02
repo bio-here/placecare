@@ -38,6 +38,8 @@ Without `-o`, `-w` creates `output_query.txt` (query) or `output.txt` (search) i
 
 Files are staged in the destination directory, flushed and synced before publication without replacement. Existing files, including the input, are never overwritten. Usage and I/O failures return nonzero, with diagnostics on stderr. File failure suppresses printing; a later stdout failure does not undo a completed file.
 
+**Development checkout:** After preparing the report, both commands check the final file name before creating a temporary file. An existing entry, even a dangling symlink, stops the write. A file created by another process after this check is still protected at publication.
+
 ## Output compatibility
 
 - Unlike older builds, default printing and default ID lookup are active, `-p -w` does both, and stdout contains no input echo, debug messages or success notices. No extra blank lines or trailing separator tabs are added.

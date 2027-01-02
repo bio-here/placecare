@@ -1,5 +1,7 @@
 # Changelog
 
+**Unreleased.** Both commands now reject an occupied output name before creating a temporary file. The final no-overwrite check still protects files created during the write.
+
 ## 2.0.0
 
 These changes are relative to [1.1.0](https://github.com/bio-here/placecare/releases/tag/v1.1.0). They are not in the published 1.1.0 binaries.

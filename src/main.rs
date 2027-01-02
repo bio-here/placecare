@@ -153,6 +153,17 @@ fn write_content(
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
+    // A dangling symlink still occupies the destination name.
+    match fs::symlink_metadata(path) {
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "refusing to overwrite an existing path",
+            ));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     write(temp.as_file_mut())?;
     temp.flush()?;
@@ -227,6 +238,31 @@ enum Commands {
 mod tests {
     use super::*;
     use placecare::io::SearchedDesc;
+
+    #[test]
+    fn existing_output_is_rejected_before_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report");
+        fs::write(&path, b"original").unwrap();
+
+        let err = write_content(&path, |_| panic!("writer ran for an existing file")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_output_link_is_not_a_free_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report");
+        std::os::unix::fs::symlink("missing", &path).unwrap();
+
+        let err = write_content(&path, |_| panic!("writer ran for a dangling link")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_link(&path).unwrap(), Path::new("missing"));
+        assert!(!dir.path().join("missing").exists());
+    }
 
     #[test]
     fn interrupted_write_never_publishes_partial_data() {

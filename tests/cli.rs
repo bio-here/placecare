@@ -159,6 +159,22 @@ fn no_clobber_and_no_false_success_on_io_failure() {
 }
 
 #[test]
+fn output_alias_keeps_input_intact_and_suppresses_printing() {
+    let dir = sandbox();
+    let input = dir.path().join("keys");
+    let output = dir.path().join("alias.txt");
+    fs::write(&input, b"missing\n").unwrap();
+    fs::hard_link(&input, &output).unwrap();
+    assert!(!ok(&dir, &["query", "-i", "keys"]).is_empty());
+    let args = ["query", "-i", "keys", "-p", "-w", "-o", "alias.txt"];
+
+    fails(&dir, &args, "alias.txt");
+    assert_eq!(fs::read(&input).unwrap(), b"missing\n");
+    assert_eq!(fs::read(&output).unwrap(), b"missing\n");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
 fn public_readers_return_errors_and_legacy_readers_still_work() {
     let dir = sandbox();
     let path = dir.path().join("input");
